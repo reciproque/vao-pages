@@ -1037,7 +1037,7 @@ function afficherVeille() {
 // --- Onglet « Statistiques » ------------------------------------------------
 // Vue statistiques_quotidiennes (sql/schema_supabase.sql du dépôt de la
 // pipeline) : par source et par jour de publication, annonces collectées
-// (doublons de BOAMP compris), uniques (enregistrées en base), sélectionnées
+// (doublons compris), uniques (enregistrées en base), sélectionnées
 // (rapporte, envoyées au LLM) et retenues (affichées, même règle que la page).
 // Un graphique en barres empilées pour l'ensemble des sources (sélectionnées
 // et retenues seulement), puis un par source (les quatre étapes) ; les
@@ -1053,8 +1053,8 @@ const JOURS_STATISTIQUES = 20;
 // construite à partir de cette liste, même si chaque graphique n'en montre
 // qu'une partie.
 const MESURES = [
-  { cle: "avant_dedoublonnage", libelle: "Collectées", legende: "Collectées (doublons compris)", titre: "Collectées après les filtres de collecte, doublons de BOAMP compris (TED, SafeTender, PLACE, AWS)", couleur: "#d5ac76" },
-  { cle: "recuperees", libelle: "Uniques", legende: "Uniques (sans les doublons de BOAMP)", titre: "Enregistrées en base : collectées sans les doublons de BOAMP", couleur: "#bc8d5f" },
+  { cle: "avant_dedoublonnage", libelle: "Collectées", legende: "Collectées (doublons compris)", titre: "Collectées après les filtres de collecte, doublons compris (annonces françaises déjà collectées par une autre source : BOAMP, TED, SafeTender, PLACE, AWS)", couleur: "#d5ac76" },
+  { cle: "recuperees", libelle: "Uniques", legende: "Uniques (sans les doublons)", titre: "Enregistrées en base : collectées sans les doublons", couleur: "#bc8d5f" },
   { cle: "analysees_llm", libelle: "Sélectionnées", legende: "Sélectionnées (envoyées au LLM)", titre: "Retenues par le seuil de score, envoyées au LLM", couleur: "#976038" },
   { cle: "affichees", libelle: "Retenues", legende: "Retenues (affichées)", titre: "Visibles dans l'onglet Appels d'offres", couleur: "#62361f" },
   { cle: "pertinentes", libelle: "Pertinentes", legende: "Pertinentes (équipe, toutes sources)", titre: "Notées « pertinent » par l'équipe", couleur: "#461f0b" },
@@ -1142,7 +1142,7 @@ function barreArrondie(x, y, largeur, hauteur, rayon) {
 // Segments disjoints d'une barre, de la base vers le haut : pertinentes (si
 // `mesures` les contient), retenues non pertinentes, sélectionnées non
 // retenues, puis (si `mesures` les contient) le reste des uniques et les
-// doublons de BOAMP. La barre mesure donc la plus large des étapes montrées.
+// doublons. La barre mesure donc la plus large des étapes montrées.
 // Les annonces évaluées par l'équipe sont affichées même non sélectionnées :
 // le segment des sélectionnées ne descend pas sous zéro.
 function segments(valeurs, mesures) {
