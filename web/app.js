@@ -8,7 +8,7 @@ const COULEURS_TAGS = {
   match_prestations: ["Prestations", "#42a016"],
   match_numerique_multimedia: ["Numérique / Multimédia", "#1e65b5"],
   match_museo_sceno: ["Muséo / Scéno", "#c7208a"],
-  match_secteurs_transverses: ["Secteurs transverses", "#cd6409"],
+  match_secteurs_culture: ["Secteurs culture", "#cd6409"],
   match_institutions: ["Institutions", "#931cae"],
 };
 
