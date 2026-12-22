@@ -139,6 +139,10 @@ table.tableau-statistiques { min-width: 0; }
 .legende-statistiques { display: flex; flex-wrap: wrap; gap: 18px; font-size: 13px; color: #555; margin-bottom: 12px; }
 .legende-statistiques .carre { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 #graphiques-statistiques { display: flex; flex-direction: column; gap: 12px; }
+#graphique-ratios { margin-bottom: 12px; }
+.legende-ratios { padding: 0 14px; margin: 2px 0 6px; }
+.note-ratios { font-size: 12px; padding: 0 14px 8px; }
+.legende-ratios .trait-legende { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
 .graphique { background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); padding: 12px 0 4px; overflow: hidden; }
 .graphique .titre-graphique { font-weight: 600; font-size: 14px; padding: 0 14px 4px; }
 .graphique .titre-graphique .gris { font-weight: 400; }

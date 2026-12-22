@@ -1042,7 +1042,8 @@ function afficherVeille() {
 // Un graphique en barres empilées pour l'ensemble des sources (sélectionnées
 // et retenues seulement), puis un par source (les quatre étapes) ; les
 // chiffres de l'ensemble des sources sont dans un tableau, entre le premier
-// graphique et les autres.
+// graphique et les autres, suivi d'un graphique en lignes des ratios de
+// semaine en semaine sur tout l'historique.
 
 const VUE_STATISTIQUES = "statistiques_quotidiennes";
 const JOURS_STATISTIQUES = 20;
@@ -1069,16 +1070,24 @@ const COLONNES_CHIFFRES = MESURES;
 
 const statistiques = { lignes: [], erreur: null, charge: false };
 
+// Tout l'historique (une ligne par source et par jour, quelques milliers au
+// plus) : les graphiques par jour n'en gardent que les JOURS_STATISTIQUES
+// derniers jours (series), celui des ratios le parcourt en entier.
 async function chargerStatistiques() {
   Object.assign(statistiques, { lignes: [], erreur: null, charge: false });
   try {
-    const { data, error } = await client
-      .from(VUE_STATISTIQUES)
-      .select(`source,jour,${COLONNES_CHIFFRES.map(({ cle }) => cle).join(",")}`)
-      .gte("jour", ilYa(JOURS_STATISTIQUES - 1))
-      .range(0, TAILLE_PAGE - 1);
-    if (error) throw error;
-    statistiques.lignes = data;
+    const lignes = [];
+    for (let debut = 0; ; debut += TAILLE_PAGE) {
+      const { data, error } = await client
+        .from(VUE_STATISTIQUES)
+        .select(`source,jour,${COLONNES_CHIFFRES.map(({ cle }) => cle).join(",")}`)
+        .order("jour").order("source")
+        .range(debut, debut + TAILLE_PAGE - 1);
+      if (error) throw error;
+      lignes.push(...data);
+      if (data.length < TAILLE_PAGE) break;
+    }
+    statistiques.lignes = lignes;
     statistiques.charge = true;
   } catch (erreur) {
     statistiques.erreur = erreur.message;
@@ -1263,6 +1272,136 @@ function cacherInfobulle() {
   $("infobulle-statistiques").hidden = true;
 }
 
+// --- Ratios de semaine en semaine (graphique en lignes) ---
+// Toutes sources réunies, une valeur par semaine (lundi à dimanche, jour de
+// publication), de la plus ancienne en base à la semaine en cours : le taux
+// de passage d'une étape à la suivante, chacun entre 0 et 100 %. Les ratios
+// rapportés aux uniques (comme pertinentes / uniques) seraient écrasés près de
+// zéro sur un même axe. Une semaine au dénominateur nul n'a pas de point.
+const RATIOS_HEBDO = [
+  { n: "recuperees", d: "avant_dedoublonnage", libelle: "Uniques / collectées" },
+  { n: "analysees_llm", d: "recuperees", libelle: "Sélectionnées / uniques" },
+  { n: "affichees", d: "analysees_llm", libelle: "Retenues / sélectionnées" },
+  { n: "pertinentes", d: "affichees", libelle: "Pertinentes / retenues" },
+].map((ratio) => ({ ...ratio, couleur: MESURES.find((m) => m.cle === ratio.n).couleur }));
+
+// Lundi (AAAA-MM-JJ) de la semaine d'un jour AAAA-MM-JJ.
+function lundi(jour) {
+  const d = new Date(`${jour}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+  return d.toISOString().slice(0, 10);
+}
+
+// [{ semaine (lundi), valeurs: mesures cumulées }], toutes les semaines de la
+// première en base à la semaine en cours, sans trou.
+function semaines() {
+  if (!statistiques.lignes.length) return [];
+  const parSemaine = new Map();
+  for (const ligne of statistiques.lignes) {
+    if (!SOURCES[ligne.source]) continue;
+    const cle = lundi(ligne.jour);
+    if (!parSemaine.has(cle)) parSemaine.set(cle, vides());
+    const v = parSemaine.get(cle);
+    for (const { cle: mesure } of COLONNES_CHIFFRES) v[mesure] += ligne[mesure];
+  }
+  if (!parSemaine.size) return [];
+  const premiere = [...parSemaine.keys()].sort()[0];
+  const derniere = lundi(ilYa(0));
+  const resultat = [];
+  for (let d = new Date(`${premiere}T00:00:00Z`); d.toISOString().slice(0, 10) <= derniere; d.setUTCDate(d.getUTCDate() + 7)) {
+    const semaine = d.toISOString().slice(0, 10);
+    resultat.push({ semaine, valeurs: parSemaine.get(semaine) ?? vides() });
+  }
+  return resultat;
+}
+
+const MARGES_RATIOS = { haut: 12, droite: 24, bas: 24, gauche: 44 };
+const HAUTEUR_RATIOS = 240;
+
+function graphiqueRatios(largeur) {
+  const donnees = semaines();
+  const carte = el("div", { className: "graphique" }, [
+    el("div", { className: "titre-graphique" }, [
+      el("span", { textContent: "Ratios par semaine" }),
+      el("span", { className: "gris", textContent: " — toutes sources, de la première semaine en base à la semaine en cours" }),
+    ]),
+    el("div", { className: "legende-statistiques legende-ratios" }, RATIOS_HEBDO.map(({ libelle, couleur }) => {
+      const trait = el("span", { className: "trait-legende" });
+      trait.style.background = couleur;
+      return el("span", {}, [trait, libelle]);
+    })),
+  ]);
+  if (!donnees.length) return carte;
+
+  const largeurTrace = largeur - MARGES_RATIOS.gauche - MARGES_RATIOS.droite;
+  const hauteurTrace = HAUTEUR_RATIOS - MARGES_RATIOS.haut - MARGES_RATIOS.bas;
+  const bande = largeurTrace / donnees.length;
+  const x = (i) => MARGES_RATIOS.gauche + bande * (i + 0.5);
+  const y = (pct) => MARGES_RATIOS.haut + hauteurTrace * (1 - pct / 100);
+  const tous = Math.ceil(donnees.length / Math.max(1, Math.floor(largeurTrace / 56)));
+
+  const grille = svg("g");
+  for (let pct = 0; pct <= 100; pct += 25) {
+    grille.append(
+      svg("line", { x1: MARGES_RATIOS.gauche, x2: largeur - MARGES_RATIOS.droite, y1: y(pct), y2: y(pct), class: pct ? "grille" : "base" }),
+      svg("text", { x: MARGES_RATIOS.gauche - 6, y: y(pct), class: "graduation", "text-anchor": "end", "dominant-baseline": "middle" }, `${pct} %`),
+    );
+  }
+  const fond = svg("g");
+  const traces = svg("g");
+  donnees.forEach(({ semaine, valeurs }, i) => {
+    const zone = svg("rect", { x: MARGES_RATIOS.gauche + bande * i, y: MARGES_RATIOS.haut, width: bande, height: hauteurTrace, class: "zone-survol" });
+    zone.addEventListener("pointerenter", (e) => montrerInfobulleRatios(e, semaine, valeurs));
+    zone.addEventListener("pointermove", placerInfobulle);
+    zone.addEventListener("pointerleave", cacherInfobulle);
+    fond.append(zone);
+    // Semaines comptées depuis la plus ancienne, toujours datée.
+    if (i % tous === 0) {
+      traces.append(svg("text", { x: x(i), y: HAUTEUR_RATIOS - 6, class: "graduation", "text-anchor": "middle" },
+        formaterDate(semaine).slice(0, 5)));
+    }
+  });
+  for (const { n, d, couleur } of RATIOS_HEBDO) {
+    // Une ligne brisée par suite de semaines au dénominateur non nul.
+    let chemin = "";
+    let ouvert = false;
+    donnees.forEach(({ valeurs }, i) => {
+      if (!valeurs[d]) { ouvert = false; return; }
+      const pct = Math.min(100, 100 * valeurs[n] / valeurs[d]);
+      chemin += `${ouvert ? "L" : "M"}${x(i)},${y(pct)}`;
+      ouvert = true;
+      traces.append(svg("circle", { cx: x(i), cy: y(pct), r: 2.5, fill: couleur }));
+    });
+    if (chemin) traces.append(svg("path", { d: chemin, fill: "none", stroke: couleur, "stroke-width": 2, "stroke-linejoin": "round" }));
+  }
+  carte.append(svg("svg", {
+    width: largeur, height: HAUTEUR_RATIOS, role: "img",
+    "aria-label": `Ratios par semaine : ${RATIOS_HEBDO.map((r) => r.libelle.toLowerCase()).join(", ")}`,
+  }, [fond, grille, traces]));
+  carte.append(el("div", { className: "note-ratios gris", textContent:
+    "Avant le 02/11/2026, les doublons n'étaient pas comptés (uniques = collectées). Le nettoyage supprime les annonces " +
+    "expirées non notées par l'équipe : les anciennes semaines surestiment pertinentes / retenues, et les plus récentes " +
+    "ne sont pas encore toutes notées." }));
+  return carte;
+}
+
+function montrerInfobulleRatios(evenement, semaine, valeurs) {
+  const bulle = $("infobulle-statistiques");
+  bulle.replaceChildren(
+    el("div", { className: "jour", textContent: `Semaine du ${formaterDate(semaine)}` }),
+    ...RATIOS_HEBDO.map(({ n, d, libelle, couleur }) => {
+      const trait = el("span", { className: "trait" });
+      trait.style.background = couleur;
+      return el("div", { className: "ligne-infobulle" }, [
+        trait, el("strong", { textContent: pourcentage(valeurs[n], valeurs[d]) }),
+        el("span", { className: "gris", textContent: `${libelle} (${valeurs[n]} / ${valeurs[d]})` }),
+      ]);
+    }),
+  );
+  bulle.hidden = false;
+  placerInfobulle(evenement);
+}
+
 // « 4,2 % », ou un tiret si le dénominateur est nul.
 function pourcentage(n, total) {
   return total ? `${(100 * n / total).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %` : VIDE;
@@ -1311,6 +1450,7 @@ function afficherStatistiques() {
   if (erreur || !charge) {
     $("compteur-statistiques").textContent = erreur ? `Erreur de chargement : ${erreur}` : "Chargement…";
     $("graphique-total").replaceChildren();
+    $("graphique-ratios").replaceChildren();
     $("graphiques-statistiques").replaceChildren();
     return;
   }
@@ -1331,6 +1471,7 @@ function afficherStatistiques() {
   $("graphique-total").replaceChildren(
     graphique("Toutes sources", jours, parSource.total, largeur, MESURES_TOTAL),
   );
+  $("graphique-ratios").replaceChildren(graphiqueRatios(largeur));
   $("graphiques-statistiques").replaceChildren(
     ...ORDRE_SOURCES.map((cle) => graphique(SOURCES[cle].libelle, jours, parSource[cle], largeur)),
   );
