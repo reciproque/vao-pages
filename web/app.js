@@ -1274,16 +1274,15 @@ function cacherInfobulle() {
 
 // --- Ratios de semaine en semaine (graphique en lignes) ---
 // Toutes sources réunies, une valeur par semaine (lundi à dimanche, jour de
-// publication), de la plus ancienne en base à la semaine en cours : le taux
-// de passage d'une étape à la suivante, chacun entre 0 et 100 %. Les ratios
-// rapportés aux uniques (comme pertinentes / uniques) seraient écrasés près de
-// zéro sur un même axe. Une semaine au dénominateur nul n'a pas de point.
-const RATIOS_HEBDO = [
-  { n: "recuperees", d: "avant_dedoublonnage", libelle: "Uniques / collectées" },
-  { n: "analysees_llm", d: "recuperees", libelle: "Sélectionnées / uniques" },
-  { n: "affichees", d: "analysees_llm", libelle: "Retenues / sélectionnées" },
-  { n: "pertinentes", d: "affichees", libelle: "Pertinentes / retenues" },
-].map((ratio) => ({ ...ratio, couleur: MESURES.find((m) => m.cle === ratio.n).couleur }));
+// publication), de DEBUT_RATIOS à la semaine en cours : la part des annonces
+// collectées dans la semaine (100 %) qui sont uniques, sélectionnées,
+// retenues, pertinentes (choix de l'utilisatrice, 22/12/2026). Une semaine
+// sans annonce collectée n'a pas de point.
+const DEBUT_RATIOS = "2026-09-07"; // un lundi
+const RATIOS_HEBDO = ["recuperees", "analysees_llm", "affichees", "pertinentes"].map((cle) => {
+  const { libelle, couleur } = MESURES.find((m) => m.cle === cle);
+  return { n: cle, d: "avant_dedoublonnage", libelle, couleur };
+});
 
 // Lundi (AAAA-MM-JJ) de la semaine d'un jour AAAA-MM-JJ.
 function lundi(jour) {
@@ -1292,20 +1291,19 @@ function lundi(jour) {
   return d.toISOString().slice(0, 10);
 }
 
-// [{ semaine (lundi), valeurs: mesures cumulées }], toutes les semaines de la
-// première en base à la semaine en cours, sans trou.
+// [{ semaine (lundi), valeurs: mesures cumulées }], toutes les semaines de
+// DEBUT_RATIOS à la semaine en cours, sans trou.
 function semaines() {
   if (!statistiques.lignes.length) return [];
   const parSemaine = new Map();
   for (const ligne of statistiques.lignes) {
-    if (!SOURCES[ligne.source]) continue;
+    if (!SOURCES[ligne.source] || ligne.jour < DEBUT_RATIOS) continue;
     const cle = lundi(ligne.jour);
     if (!parSemaine.has(cle)) parSemaine.set(cle, vides());
     const v = parSemaine.get(cle);
     for (const { cle: mesure } of COLONNES_CHIFFRES) v[mesure] += ligne[mesure];
   }
-  if (!parSemaine.size) return [];
-  const premiere = [...parSemaine.keys()].sort()[0];
+  const premiere = lundi(DEBUT_RATIOS);
   const derniere = lundi(ilYa(0));
   const resultat = [];
   for (let d = new Date(`${premiere}T00:00:00Z`); d.toISOString().slice(0, 10) <= derniere; d.setUTCDate(d.getUTCDate() + 7)) {
@@ -1323,7 +1321,7 @@ function graphiqueRatios(largeur) {
   const carte = el("div", { className: "graphique" }, [
     el("div", { className: "titre-graphique" }, [
       el("span", { textContent: "Ratios par semaine" }),
-      el("span", { className: "gris", textContent: " — toutes sources, de la première semaine en base à la semaine en cours" }),
+      el("span", { className: "gris", textContent: ` — part des annonces collectées dans la semaine (100 %), toutes sources, depuis le ${formaterDate(DEBUT_RATIOS)}` }),
     ]),
     el("div", { className: "legende-statistiques legende-ratios" }, RATIOS_HEBDO.map(({ libelle, couleur }) => {
       const trait = el("span", { className: "trait-legende" });
@@ -1376,12 +1374,12 @@ function graphiqueRatios(largeur) {
   }
   carte.append(svg("svg", {
     width: largeur, height: HAUTEUR_RATIOS, role: "img",
-    "aria-label": `Ratios par semaine : ${RATIOS_HEBDO.map((r) => r.libelle.toLowerCase()).join(", ")}`,
+    "aria-label": `Part des collectées par semaine : ${RATIOS_HEBDO.map((r) => r.libelle.toLowerCase()).join(", ")}`,
   }, [fond, grille, traces]));
   carte.append(el("div", { className: "note-ratios gris", textContent:
     "Avant le 02/11/2026, les doublons n'étaient pas comptés (uniques = collectées). Le nettoyage supprime les annonces " +
-    "expirées non notées par l'équipe : les anciennes semaines surestiment pertinentes / retenues, et les plus récentes " +
-    "ne sont pas encore toutes notées." }));
+    "expirées non notées par l'équipe : les anciennes semaines comptent moins de collectées, donc surestiment les autres " +
+    "parts, et les plus récentes ne sont pas encore toutes notées." }));
   return carte;
 }
 
@@ -1394,7 +1392,7 @@ function montrerInfobulleRatios(evenement, semaine, valeurs) {
       trait.style.background = couleur;
       return el("div", { className: "ligne-infobulle" }, [
         trait, el("strong", { textContent: pourcentage(valeurs[n], valeurs[d]) }),
-        el("span", { className: "gris", textContent: `${libelle} (${valeurs[n]} / ${valeurs[d]})` }),
+        el("span", { className: "gris", textContent: `${libelle} (${valeurs[n]} sur ${valeurs[d]} collectées)` }),
       ]);
     }),
   );
