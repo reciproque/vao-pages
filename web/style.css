@@ -142,6 +142,9 @@ table.tableau-statistiques { min-width: 0; }
 #graphique-ratios { margin-bottom: 12px; }
 .legende-ratios { padding: 0 14px; margin: 2px 0 6px; }
 .note-ratios { font-size: 12px; padding: 0 14px 8px; }
+.echelle-ratios { display: flex; justify-content: flex-end; gap: 4px; padding: 0 14px 4px; }
+.echelle-ratios button { font-size: 12px; padding: 2px 9px; border-radius: 6px; }
+.echelle-ratios button.actif { background: #1d1d1f; border-color: #1d1d1f; color: #fff; }
 .legende-ratios .trait-legende { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
 .graphique { background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); padding: 12px 0 4px; overflow: hidden; }
 .graphique .titre-graphique { font-weight: 600; font-size: 14px; padding: 0 14px 4px; }

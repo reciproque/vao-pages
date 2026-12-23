@@ -1313,8 +1313,29 @@ function semaines() {
   return resultat;
 }
 
-const MARGES_RATIOS = { haut: 12, droite: 24, bas: 24, gauche: 44 };
+const MARGES_RATIOS = { haut: 12, droite: 24, bas: 24, gauche: 52 };
 const HAUTEUR_RATIOS = 240;
+// Échelle de l'axe des pourcentages, choisie par les boutons au-dessus du
+// graphique : linéaire (0 à 100 %) ou logarithmique (puissances de 10, de la
+// décade sous la plus petite part non nulle à 100 % ; une part nulle n'y a pas
+// de point). Gardée en mémoire le temps de la session.
+let echelleRatios = "lin";
+
+// « 0,01 % », « 1 % », « 100 % ».
+const etiquettePourcentage = (pct) => `${pct.toLocaleString("fr-FR", { maximumFractionDigits: 4 })} %`;
+
+function boutonsEchelle(largeur) {
+  return el("div", { className: "echelle-ratios" }, [["lin", "Linéaire"], ["log", "Logarithmique"]].map(([cle, libelle]) => {
+    const bouton = el("button", { type: "button", textContent: libelle, className: cle === echelleRatios ? "actif" : "" });
+    bouton.setAttribute("aria-pressed", String(cle === echelleRatios));
+    bouton.addEventListener("click", () => {
+      if (cle === echelleRatios) return;
+      echelleRatios = cle;
+      $("graphique-ratios").replaceChildren(graphiqueRatios(largeur));
+    });
+    return bouton;
+  }));
+}
 
 function graphiqueRatios(largeur) {
   const donnees = semaines();
@@ -1328,44 +1349,60 @@ function graphiqueRatios(largeur) {
       trait.style.background = couleur;
       return el("span", {}, [trait, libelle]);
     })),
+    boutonsEchelle(largeur),
   ]);
   if (!donnees.length) return carte;
 
   const largeurTrace = largeur - MARGES_RATIOS.gauche - MARGES_RATIOS.droite;
   const hauteurTrace = HAUTEUR_RATIOS - MARGES_RATIOS.haut - MARGES_RATIOS.bas;
   const bande = largeurTrace / donnees.length;
-  const x = (i) => MARGES_RATIOS.gauche + bande * (i + 0.5);
-  const y = (pct) => MARGES_RATIOS.haut + hauteurTrace * (1 - pct / 100);
+  // La semaine la plus récente à gauche, comme les graphiques en barres.
+  const colonne = (i) => donnees.length - 1 - i;
+  const x = (i) => MARGES_RATIOS.gauche + bande * (colonne(i) + 0.5);
+  const parts = donnees.flatMap(({ valeurs }) => RATIOS_HEBDO
+    .filter(({ d }) => valeurs[d])
+    .map(({ n, d }) => Math.min(100, 100 * valeurs[n] / valeurs[d])));
+  const log = echelleRatios === "log";
+  // Logarithmique : borne basse à la puissance de 10 sous la plus petite part non nulle.
+  const minimum = Math.min(...parts.filter((p) => p > 0), 100);
+  const basse = Math.min(10, 10 ** Math.floor(Math.log10(minimum)));
+  const y = log
+    ? (pct) => MARGES_RATIOS.haut + hauteurTrace * (1 - Math.log10(pct / basse) / Math.log10(100 / basse))
+    : (pct) => MARGES_RATIOS.haut + hauteurTrace * (1 - pct / 100);
+  const graduations = [];
+  if (log) for (let pct = basse; pct <= 100 * 1.0001; pct *= 10) graduations.push(pct);
+  else for (let pct = 0; pct <= 100; pct += 25) graduations.push(pct);
   const tous = Math.ceil(donnees.length / Math.max(1, Math.floor(largeurTrace / 56)));
 
   const grille = svg("g");
-  for (let pct = 0; pct <= 100; pct += 25) {
+  graduations.forEach((pct, j) => {
     grille.append(
-      svg("line", { x1: MARGES_RATIOS.gauche, x2: largeur - MARGES_RATIOS.droite, y1: y(pct), y2: y(pct), class: pct ? "grille" : "base" }),
-      svg("text", { x: MARGES_RATIOS.gauche - 6, y: y(pct), class: "graduation", "text-anchor": "end", "dominant-baseline": "middle" }, `${pct} %`),
+      svg("line", { x1: MARGES_RATIOS.gauche, x2: largeur - MARGES_RATIOS.droite, y1: y(pct), y2: y(pct), class: j ? "grille" : "base" }),
+      svg("text", { x: MARGES_RATIOS.gauche - 6, y: y(pct), class: "graduation", "text-anchor": "end", "dominant-baseline": "middle" }, etiquettePourcentage(pct)),
     );
-  }
+  });
   const fond = svg("g");
   const traces = svg("g");
   donnees.forEach(({ semaine, valeurs }, i) => {
-    const zone = svg("rect", { x: MARGES_RATIOS.gauche + bande * i, y: MARGES_RATIOS.haut, width: bande, height: hauteurTrace, class: "zone-survol" });
+    const zone = svg("rect", { x: MARGES_RATIOS.gauche + bande * colonne(i), y: MARGES_RATIOS.haut, width: bande, height: hauteurTrace, class: "zone-survol" });
     zone.addEventListener("pointerenter", (e) => montrerInfobulleRatios(e, semaine, valeurs));
     zone.addEventListener("pointermove", placerInfobulle);
     zone.addEventListener("pointerleave", cacherInfobulle);
     fond.append(zone);
-    // Semaines comptées depuis la plus ancienne, toujours datée.
-    if (i % tous === 0) {
+    // Semaines comptées depuis la plus récente, toujours datée.
+    if (colonne(i) % tous === 0) {
       traces.append(svg("text", { x: x(i), y: HAUTEUR_RATIOS - 6, class: "graduation", "text-anchor": "middle" },
         formaterDate(semaine).slice(0, 5)));
     }
   });
   for (const { n, d, couleur } of RATIOS_HEBDO) {
-    // Une ligne brisée par suite de semaines au dénominateur non nul.
+    // Une ligne brisée par suite de semaines au dénominateur non nul (et, en
+    // logarithmique, à la part non nulle).
     let chemin = "";
     let ouvert = false;
     donnees.forEach(({ valeurs }, i) => {
-      if (!valeurs[d]) { ouvert = false; return; }
-      const pct = Math.min(100, 100 * valeurs[n] / valeurs[d]);
+      const pct = valeurs[d] ? Math.min(100, 100 * valeurs[n] / valeurs[d]) : null;
+      if (pct == null || (log && pct <= 0)) { ouvert = false; return; }
       chemin += `${ouvert ? "L" : "M"}${x(i)},${y(pct)}`;
       ouvert = true;
       traces.append(svg("circle", { cx: x(i), cy: y(pct), r: 2.5, fill: couleur }));
@@ -1374,7 +1411,7 @@ function graphiqueRatios(largeur) {
   }
   carte.append(svg("svg", {
     width: largeur, height: HAUTEUR_RATIOS, role: "img",
-    "aria-label": `Part des collectées par semaine : ${RATIOS_HEBDO.map((r) => r.libelle.toLowerCase()).join(", ")}`,
+    "aria-label": `Part des collectées par semaine (échelle ${log ? "logarithmique" : "linéaire"}) : ${RATIOS_HEBDO.map((r) => r.libelle.toLowerCase()).join(", ")}`,
   }, [fond, grille, traces]));
   carte.append(el("div", { className: "note-ratios gris", textContent:
     "Avant le 02/11/2026, les doublons n'étaient pas comptés (uniques = collectées). Le nettoyage supprime les annonces " +
